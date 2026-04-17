@@ -14,11 +14,11 @@ Banks and enterprises automating initial sales outreach.
 | Layer | Tool |
 |---|---|
 | Backend | Python 3.13 + FastAPI |
-| Frontend | Next.js (not yet built) |
+| Frontend | Next.js 16 + Tailwind CSS + shadcn/ui |
 | LLM | Groq API — `llama-3.3-70b-versatile` |
 | STT | Groq Whisper — `whisper-large-v3` |
 | TTS | Edge TTS (free, no key needed) |
-| Voice I/O | WebRTC (browser mic) |
+| Voice I/O | WebRTC (browser mic, push-to-talk) |
 | Database | SQLite |
 | Languages | English + Arabic |
 
@@ -79,44 +79,68 @@ Stage transitions are **LLM-decided** via tokens in the response:
 ---
 
 ## Features (Demo Scope)
-1. Real-time objection handling
+1. Real-time objection handling ✅
 2. CRM sync *(planned — not yet built)*
-3. Call analytics dashboard *(planned — not yet built)*
-4. Human handoff detection
+3. Call analytics dashboard ✅
+4. Human handoff detection ✅
 5. Compliance guardrails *(planned — not yet built)*
 
 ---
 
 ## Folder Structure
 ```
-backend/
-├── main.py                        # FastAPI entry, load_dotenv runs first
-├── requirements.txt
-├── .env                           # GROQ_API_KEY (gitignored)
+/
 ├── .gitignore
-├── config/
-│   └── sales_script.json          # 4-stage generic script (swap per client)
-├── routers/
-│   ├── chat.py                    # POST /chat
-│   ├── stt.py                     # POST /stt
-│   └── tts.py                     # POST /tts
-├── services/
-│   ├── script_engine.py           # Stage + lead data state
-│   ├── llm_service.py             # Groq LLM calls
-│   ├── stt_service.py             # Groq Whisper calls
-│   └── tts_service.py             # Edge TTS synthesis
-└── db/                            # SQLite (Item 7, not yet built)
-
-frontend/                          # Next.js (not yet built)
+├── README.md
+├── SPEC.md
+├── backend/
+│   ├── main.py                        # FastAPI entry, load_dotenv runs first, CORS configured
+│   ├── requirements.txt
+│   ├── .env                           # GROQ_API_KEY (gitignored)
+│   ├── .gitignore
+│   ├── config/
+│   │   └── sales_script.json          # 4-stage generic script (swap per client)
+│   ├── routers/
+│   │   ├── call.py                    # WS /call/{session_id} — full voice pipeline
+│   │   ├── chat.py                    # POST /chat
+│   │   ├── stt.py                     # POST /stt
+│   │   ├── tts.py                     # POST /tts
+│   │   └── sessions.py                # GET /sessions, GET /sessions/{id}
+│   ├── services/
+│   │   ├── script_engine.py           # Stage + lead data state
+│   │   ├── llm_service.py             # Groq LLM calls, strict/adaptive behaviour per stage
+│   │   ├── stt_service.py             # Groq Whisper, auto language detection
+│   │   ├── tts_service.py             # Edge TTS, English + Arabic voices
+│   │   ├── session_manager.py         # Central session state, shared singleton
+│   │   └── logging_service.py         # Serialize + save session to SQLite
+│   └── db/
+│       └── database.py                # SQLite setup, calls table
+└── frontend/
+    ├── app/
+    │   ├── call/page.tsx              # Push-to-talk interface, live transcript, stage badge
+    │   ├── history/page.tsx           # All past sessions, expandable transcript + lead data
+    │   └── analytics/page.tsx         # Summary cards, stage breakdown bars, language split
+    └── components/
+        └── sidebar.tsx                # Navigation: Active Call / Call History / Analytics
 ```
 
 ---
 
 ## API Contract
 
+### WS /call/{session_id}
+```
+Send:    audio bytes (webm) — push-to-talk recording
+Send:    { action: "end_call" } — end session
+Receive: { type: "transcript", text, language }
+Receive: { type: "agent_reply", text, stage, advanced, handoff, summary }
+Receive: audio bytes (mp3) — TTS response to play
+Receive: { type: "call_ended" }
+```
+
 ### POST /chat
 ```
-Request:  { session_id: str, message: str }
+Request:  { session_id: str, message: str, end_call?: bool }
 Response: { reply: str, stage: str, advanced: bool, handoff: bool, summary: dict }
 ```
 
@@ -132,10 +156,36 @@ Request:  { text: str, language: str }   # language: "en" | "ar"
 Response: audio/mpeg binary stream
 ```
 
+### GET /sessions
+```
+Response: [ { session_id, status, language, started_at, duration_seconds,
+              final_stage, stages_completed, lead_data, transcript } ]
+```
+
+### GET /sessions/{session_id}
+```
+Response: { session_id, status, language, started_at, duration_seconds,
+            final_stage, stages_completed, lead_data, transcript }
+```
+
 ### GET /
 ```
 Response: { status: "ok" }
 ```
+
+---
+
+## Running Locally
+
+```bash
+# Terminal 1 — backend
+cd backend && source venv/bin/activate && uvicorn main:app --port 8000
+
+# Terminal 2 — frontend
+cd frontend && npm run dev
+```
+
+Open http://localhost:3000
 
 ---
 
@@ -147,13 +197,15 @@ Response: { status: "ok" }
 
 ---
 
-## Build Itinerary
+## Build Status
 - [x] Item 1: Project setup
 - [x] Item 2: Sales script engine
 - [x] Item 3: LLM integration
 - [x] Item 4: STT integration
 - [x] Item 5: TTS integration
-- [ ] Item 6: Conversation state manager
-- [ ] Item 7: SQLite logging
-- [ ] Item 8: WebSocket pipeline
-- [ ] Item 9: API testing
+- [x] Item 6: Conversation state manager
+- [x] Item 7: SQLite logging
+- [x] Item 8: WebSocket pipeline
+- [x] Frontend: Next.js dashboard (call, history, analytics)
+- [x] Git configured, README written
+- [ ] Item 9: End-to-end test (pending Groq quota reset)
